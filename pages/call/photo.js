@@ -38,7 +38,8 @@ function sniffMime(bytes) {
  * takePhoto 必须在用户点击的同步调用链里触发，所以本函数在第一个 await 前不做任何异步操作。
  */
 export async function capturePhotoDataUrl(cameraCtx) {
-  const photo = await cameraCtx.takePhoto({ quality: 'high' });
+  // official docs: "建议在上传前缩小尺寸并压缩图片" — normal quality keeps the Data URL small
+  const photo = await cameraCtx.takePhoto({ quality: 'normal' });
   const data = photo?.data;
   if (!data || !data.byteLength) throw new Error('EMPTY_PHOTO');
   if (data.byteLength > MAX_PHOTO_BYTES) throw new Error('PHOTO_TOO_LARGE');
@@ -56,5 +57,6 @@ export const PHOTO_ERROR_HINTS = {
   PHOTO_TOO_LARGE: '照片太大，请离远一点再拍',
   UNSUPPORTED_PHOTO_FORMAT: '照片格式不支持',
   CAMERA_UNAVAILABLE: '摄像头不可用',
+  PHOTO_GATE: '请在点击后立即拍照，不要重复连点',
   LLM_UNAVAILABLE: '眼镜本地模型不可用，需走云端方案',
 };

@@ -256,37 +256,49 @@
       try {
         // takePhoto must be called synchronously in the tap handler (interactive call site).
         // capturePhotoDataUrl 在第一个 await 前不做任何异步操作。
-        const { dataUrl, mime } = await capturePhotoDataUrl(this.cameraCtx);
+        let dataUrl;
+        try {
+          ({ dataUrl } = await capturePhotoDataUrl(this.cameraCtx));
+        } catch (err) {
+          if (err?.name === 'InvalidStateError') throw new Error('PHOTO_GATE');
+          throw err;
+        }
         this.setPhotoStatus(copy.photoThinking);
-        // 先检查本地模型是否可用，不可用时给出明确提示（而不是模糊的「识别失败」）
-        const availability = await LanguageModel.availability();
+        // availability() 可能在部分运行时永不返回，加超时避免 photoBusy 永久卡住
+        const availability = await Promise.race([
+          LanguageModel.availability(),
+          new Promise((resolve) => setTimeout(() => resolve('timeout'), 4000)),
+        ]);
         if (availability !== 'available') throw new Error('LLM_UNAVAILABLE');
         const question = '这张图里有什么？如果是外文请翻译成中文并简要解释。';
-        const session = await LanguageModel.create({
-          initialPrompts: [{
-            role: 'system',
-            content:
-              '你是随身翻译官，用户会给你一张第一视角照片。用中文简短口语化回答，不超过 60 字。如果是外文，先翻译再解释。',
-          }],
-        });
-        const ask = (url) =>
+        const newSession = () =>
+          LanguageModel.create({
+            initialPrompts: [{
+              role: 'system',
+              content:
+                '你是随身翻译官，用户会给你一张第一视角照片。用中文简短口语化回答，不超过 60 字。如果是外文，先翻译再解释。',
+            }],
+          });
+        const ask = (session) =>
           session.prompt([{
             role: 'user',
             content: [
               { type: 'text', text: question },
-              { type: 'image_url', image_url: { url } },
+              { type: 'image_url', image_url: { url: dataUrl } },
             ],
           }]);
+        let session = null;
         let answer;
         try {
-          answer = await ask(dataUrl);
+          session = await newSession();
+          answer = await ask(session);
         } catch (err) {
-          // 兜底：模型不认 webp 时，改用声明的 mimeType 再试一次
-          if (mime === 'image/webp') {
-            answer = await ask(dataUrl.replace('image/webp', 'image/jpeg'));
-          } else {
-            throw err;
-          }
+          // 首次失败可能已污染会话历史，用全新 session 重试一次
+          session?.destroy();
+          session = await newSession();
+          answer = await ask(session);
+        } finally {
+          session?.destroy();
         }
         if (this.unloaded) return;
         this.photoStatus = '';
