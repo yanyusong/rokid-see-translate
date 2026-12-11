@@ -1,0 +1,8 @@
+# 这些目录不属于眼镜端智能体，打包时排除
+server-reference/
+node_modules/
+.git/
+.claude/
+docs/
+*.md
+!AGENTS.md
