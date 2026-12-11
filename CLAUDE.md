@@ -45,7 +45,7 @@ AI 眼镜上的「看到就能问、听到就能翻」语音助手。基于 Roki
 - 所有 Page/Widget/Worker 必须在 `app.json` 声明；权限写在 `app.json.permissions`
 - 用 `this.setData()` 更新数据绑定
 - API 用法**必须查 `.claude/skills/aiui-dev/references/apis/`**，不要猜（不是浏览器也不是微信小程序）
-- 摄像头：`getUserMedia` → `ImageCapture.takePhoto({ mode: 'telephoto' })`，用完 `track.stop()`
+- 摄像头：`wx.media.createCameraContext()` → `ctx.takePhoto({ quality: 'high' })`，返回 `{ data: ArrayBuffer, mimeType }`（可能是 webp）。**takePhoto 必须在用户点击的同步调用链里调用，前面不能有 await**
 - 多模态：`LanguageModel.create({ initialPrompts })` → `session.prompt([{ type:'image_url', image_url:{url} }])`
 - 眼镜是单绿屏（monochrome-green），样式遵循 `references/design/monochrome-green.md`
 

@@ -34,6 +34,7 @@
     },
     onLoad() {
       this.unloaded = false;
+      this.cameraCtx = wx.media.createCameraContext();
       this.cloudActivity = {};
       this.backend = createHttpVoiceBackend({
         baseURL: configuration.backendURL,
@@ -56,8 +57,6 @@
       this.clearTranscripts();
       if (this.pressTimer != null) clearTimeout(this.pressTimer);
       if (this.photoErrorTimer != null) clearTimeout(this.photoErrorTimer);
-      if (this.photoTrack) this.photoTrack.stop();
-      this.photoTrack = null;
       if (this.voice && this.update) this.voice.removeEventListener('statechange', this.update);
       void this.voice?.stop();
     },
@@ -242,29 +241,23 @@
     },
     async takePhotoAndAsk() {
       if (this.unloaded || this.photoBusy) return;
+      if (!this.cameraCtx) this.cameraCtx = wx.media.createCameraContext();
+      if (!this.cameraCtx) {
+        this.setPhotoStatus(copy.photoFailed);
+        return;
+      }
       if (this.photoErrorTimer != null) clearTimeout(this.photoErrorTimer);
       this.photoErrorTimer = null;
       this.press('photo');
       this.photoBusy = true;
       this.setData({ photoBusy: true, photoAnswer: '' });
       this.setPhotoStatus(copy.photoCapturing);
-      let track;
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
-        });
-        track = stream.getVideoTracks()[0];
-        if (!track) throw new Error('Camera track unavailable');
-        this.photoTrack = track;
-        const capture = new ImageCapture(track);
-        const photo = await capture.takePhoto({ mode: 'telephoto' });
-        // Release the camera before the model round-trip.
-        track.stop();
-        track = null;
-        this.photoTrack = null;
+        // takePhoto must be called synchronously in the tap handler (interactive call site).
+        const photo = await this.cameraCtx.takePhoto({ quality: 'high' });
         this.setPhotoStatus(copy.photoThinking);
-        const base64 = wx.arrayBufferToBase64(await photo.arrayBuffer());
-        const dataUrl = `data:${photo.type || 'image/jpeg'};base64,${base64}`;
+        const base64 = wx.arrayBufferToBase64(photo.data);
+        const dataUrl = `data:${photo.mimeType || 'image/jpeg'};base64,${base64}`;
         const session = await LanguageModel.create({
           initialPrompts: [{
             role: 'system',
@@ -293,8 +286,6 @@
           if (this.voice) this.renderCall(this.voice.getState(), false);
         }, 3000);
       } finally {
-        track?.stop();
-        this.photoTrack = null;
         this.photoBusy = false;
         if (!this.unloaded) this.setData({ photoBusy: false });
       }
