@@ -7,6 +7,7 @@
   import wx from 'wx';
   import { getCallCopy } from './copy.js';
   import { createCallTools } from './tools.js';
+  import { capturePhotoDataUrl, PHOTO_ERROR_HINTS } from './photo.js';
   import configuration from '../../configuration.js';
   import { audioFeedback, changedFields, presentCall, readConversation } from './presentation.js';
 
@@ -254,10 +255,10 @@
       this.setPhotoStatus(copy.photoCapturing);
       try {
         // takePhoto must be called synchronously in the tap handler (interactive call site).
-        const photo = await this.cameraCtx.takePhoto({ quality: 'high' });
+        // capturePhotoDataUrl 在第一个 await 前不做任何异步操作。
+        const { dataUrl, mime } = await capturePhotoDataUrl(this.cameraCtx);
         this.setPhotoStatus(copy.photoThinking);
-        const base64 = wx.arrayBufferToBase64(photo.data);
-        const dataUrl = `data:${photo.mimeType || 'image/jpeg'};base64,${base64}`;
+        const question = '这张图里有什么？如果是外文请翻译成中文并简要解释。';
         const session = await LanguageModel.create({
           initialPrompts: [{
             role: 'system',
@@ -265,19 +266,32 @@
               '你是随身翻译官，用户会给你一张第一视角照片。用中文简短口语化回答，不超过 60 字。如果是外文，先翻译再解释。',
           }],
         });
-        const answer = await session.prompt([{
-          role: 'user',
-          content: [
-            { type: 'text', text: '描述这张图，如果是文字请翻译成中文' },
-            { type: 'image_url', image_url: { url: dataUrl } },
-          ],
-        }]);
+        const ask = (url) =>
+          session.prompt([{
+            role: 'user',
+            content: [
+              { type: 'text', text: question },
+              { type: 'image_url', image_url: { url } },
+            ],
+          }]);
+        let answer;
+        try {
+          answer = await ask(dataUrl);
+        } catch (err) {
+          // 兜底：模型不认 webp 时，改用声明的 mimeType 再试一次
+          if (mime === 'image/webp') {
+            answer = await ask(dataUrl.replace('image/webp', 'image/jpeg'));
+          } else {
+            throw err;
+          }
+        }
         if (this.unloaded) return;
         this.photoStatus = '';
         this.setData({ photoAnswer: answer });
-      } catch {
+      } catch (err) {
         if (this.unloaded) return;
-        this.setPhotoStatus(copy.photoFailed);
+        const hint = PHOTO_ERROR_HINTS[err?.message] || copy.photoFailed;
+        this.setPhotoStatus(hint);
         if (this.photoErrorTimer != null) clearTimeout(this.photoErrorTimer);
         this.photoErrorTimer = setTimeout(() => {
           this.photoErrorTimer = null;
