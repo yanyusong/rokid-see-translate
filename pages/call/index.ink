@@ -258,6 +258,9 @@
         // capturePhotoDataUrl 在第一个 await 前不做任何异步操作。
         const { dataUrl, mime } = await capturePhotoDataUrl(this.cameraCtx);
         this.setPhotoStatus(copy.photoThinking);
+        // 先检查本地模型是否可用，不可用时给出明确提示（而不是模糊的「识别失败」）
+        const availability = await LanguageModel.availability();
+        if (availability !== 'available') throw new Error('LLM_UNAVAILABLE');
         const question = '这张图里有什么？如果是外文请翻译成中文并简要解释。';
         const session = await LanguageModel.create({
           initialPrompts: [{

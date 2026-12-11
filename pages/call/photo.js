@@ -56,4 +56,5 @@ export const PHOTO_ERROR_HINTS = {
   PHOTO_TOO_LARGE: '照片太大，请离远一点再拍',
   UNSUPPORTED_PHOTO_FORMAT: '照片格式不支持',
   CAMERA_UNAVAILABLE: '摄像头不可用',
+  LLM_UNAVAILABLE: '眼镜本地模型不可用，需走云端方案',
 };
